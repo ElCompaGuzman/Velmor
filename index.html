@@ -3,33 +3,68 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Archivo de Campaña</title>
+  <title>Archivo de Campaña — Crónicas de Velmor</title>
   <link rel="stylesheet" href="style.css" />
 </head>
+
 <body>
-  <header class="hub-header">
-    <h1>Crónicas de Velmor</h1>
-  </header>
+  <div class="app-shell">
+    <header class="hub-header">
+      <div class="brand">
+        <button id="sidebar-toggle" class="icon-btn" type="button" aria-label="Alternar explorador" title="Alternar explorador">☰</button>
+        <h1>Crónicas de Velmor</h1>
+      </div>
+      <div id="active-path" class="active-path" aria-live="polite">Sin archivo abierto</div>
+    </header>
 
-  <main class="hub-grid">
-    <button class="card" data-dir="Sesiones">Sesiones</button>
-    <button class="card" data-dir="Personajes">Personajes</button>
-    <button class="card" data-dir="Lugares">Lugares</button>
-    <button class="card" data-dir="Assets">Assets</button>
-  </main>
+    <div class="workspace">
+      <aside id="sidebar" class="sidebar" aria-label="Explorador de campaña">
+        <nav class="dir-tabs" role="tablist" aria-label="Categorías">
+          <button class="dir-tab is-active" type="button" role="tab" aria-selected="true" data-dir="Sesiones">Sesiones</button>
+          <button class="dir-tab" type="button" role="tab" aria-selected="false" data-dir="Personajes">Personajes</button>
+          <button class="dir-tab" type="button" role="tab" aria-selected="false" data-dir="Lugares">Lugares</button>
+          <button class="dir-tab" type="button" role="tab" aria-selected="false" data-dir="Assets">Assets</button>
+        </nav>
 
-  <section id="file-list" class="viewer"></section>
-  <article id="viewer" class="viewer"></article>
+        <div class="explorer-toolbar">
+          <input id="file-filter" class="filter-input" type="search" placeholder="Filtrar archivos..." autocomplete="off" />
+        </div>
+
+        <div class="tree-section-label" id="tree-label">SESIONES</div>
+        <ul id="file-list" class="tree-list" role="tree"></ul>
+      </aside>
+
+      <div id="resizer" class="resizer" role="separator" aria-orientation="vertical" aria-label="Redimensionar panel"></div>
+
+      <main class="editor-pane">
+        <div id="doc-tabs" class="doc-tabs" role="tablist" aria-label="Notas abiertas"></div>
+        <article id="viewer" class="viewer md-body">
+          <p class="empty-state">Selecciona una categoría a la izquierda y abre una nota para ver su contenido.</p>
+        </article>
+      </main>
+    </div>
+  </div>
 
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/dompurify/dist/purify.min.js"></script>
   <script type="module">
+    const sidebarEl = document.getElementById("sidebar");
+    const toggleBtn = document.getElementById("sidebar-toggle");
+    const resizerEl = document.getElementById("resizer");
+    const tabsEl = document.querySelector(".dir-tabs");
+    const filterEl = document.getElementById("file-filter");
+    const treeLabelEl = document.getElementById("tree-label");
     const listEl = document.getElementById("file-list");
+    const docTabsEl = document.getElementById("doc-tabs");
     const viewerEl = document.getElementById("viewer");
+    const activePathEl = document.getElementById("active-path");
 
     const baseUrl = new URL(".", window.location.href);
     let manifest = null;
+    let currentDir = "Sesiones";
+    let currentFiles = [];
     let currentFile = "";
+    const openDocs = []; // { path, label }
 
     async function getManifest() {
       if (manifest) return manifest;
@@ -40,9 +75,7 @@
     }
 
     function resolveRepoPath(relPath, fromFile = "") {
-      const origin = fromFile
-        ? new URL(fromFile, baseUrl)
-        : baseUrl;
+      const origin = fromFile ? new URL(fromFile, baseUrl) : baseUrl;
       const resolved = new URL(relPath, origin);
       const basePath = baseUrl.pathname.endsWith("/")
         ? baseUrl.pathname
@@ -63,30 +96,147 @@
       });
     }
 
-    async function loadFolder(dir) {
-      listEl.innerHTML = "Cargando lista...";
-      viewerEl.innerHTML = "";
-      try {
-        const data = await getManifest();
-        const files = data[dir] || [];
-        if (!files.length) {
-          listEl.textContent = `No hay archivos .md en ${dir}/`;
-          return;
+    function getLabel(path) {
+      return decodeURIComponent(path.split("/").pop().replace(/\.md$/i, ""));
+    }
+
+    function renderTree() {
+      const q = filterEl.value.trim().toLowerCase();
+      const filtered = q
+        ? currentFiles.filter((p) => p.toLowerCase().includes(q) || getLabel(p).toLowerCase().includes(q))
+        : currentFiles;
+
+      if (!filtered.length) {
+        listEl.innerHTML = `<li class="tree-empty">${q ? "Sin coincidencias." : `No hay archivos .md en ${currentDir}/`}</li>`;
+        return;
+      }
+
+      // Agrupa por subcarpeta relativa dentro de currentDir si existe
+      const groups = new Map();
+      for (const path of filtered) {
+        const normalized = path.replace(/^\/+/, "");
+        const prefix = currentDir + "/";
+        const rel = normalized.startsWith(prefix) ? normalized.slice(prefix.length) : normalized;
+        const parts = rel.split("/");
+        const folder = parts.length > 1 ? parts.slice(0, -1).join("/") : "";
+        if (!groups.has(folder)) groups.set(folder, []);
+        groups.get(folder).push(path);
+      }
+
+      const frag = document.createDocumentFragment();
+      for (const [folder, paths] of groups.entries()) {
+        if (folder) {
+          const folderLi = document.createElement("li");
+          folderLi.className = "tree-folder";
+          folderLi.textContent = `▾ ${folder}`;
+          frag.appendChild(folderLi);
         }
-        listEl.innerHTML = files
-          .map((path) => {
-            const label = path.split("/").pop().replace(/\.md$/i, "");
-            return `<button class="card" data-file="${path}">${label}</button>`;
-          })
-          .join("");
-      } catch (err) {
-        listEl.textContent = `Error al leer manifest.json: ${err.message}`;
+        for (const path of paths) {
+          const li = document.createElement("li");
+          li.className = "tree-item" + (folder ? " is-nested" : "");
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "tree-file" + (path === currentFile ? " is-active" : "");
+          btn.dataset.file = path;
+          btn.title = path;
+          btn.innerHTML = `<span class="file-glyph" aria-hidden="true">▪</span><span class="file-name">${getLabel(path)}</span>`;
+          li.appendChild(btn);
+          frag.appendChild(li);
+        }
+      }
+      listEl.replaceChildren(frag);
+    }
+
+    function renderDocTabs() {
+      if (!openDocs.length) {
+        docTabsEl.innerHTML = "";
+        return;
+      }
+      const frag = document.createDocumentFragment();
+      for (const doc of openDocs) {
+        const tab = document.createElement("div");
+        tab.className = "doc-tab" + (doc.path === currentFile ? " is-active" : "");
+
+        const openBtn = document.createElement("button");
+        openBtn.type = "button";
+        openBtn.className = "doc-tab-title";
+        openBtn.textContent = doc.label;
+        openBtn.title = doc.path;
+        openBtn.addEventListener("click", () => loadMarkdown(doc.path, { syncDir: false }));
+
+        const closeBtn = document.createElement("button");
+        closeBtn.type = "button";
+        closeBtn.className = "doc-tab-close";
+        closeBtn.setAttribute("aria-label", `Cerrar ${doc.label}`);
+        closeBtn.textContent = "×";
+        closeBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          closeDoc(doc.path);
+        });
+
+        tab.append(openBtn, closeBtn);
+        frag.appendChild(tab);
+      }
+      docTabsEl.replaceChildren(frag);
+    }
+
+    function closeDoc(path) {
+      const idx = openDocs.findIndex((d) => d.path === path);
+      if (idx === -1) return;
+      openDocs.splice(idx, 1);
+      if (currentFile === path) {
+        const next = openDocs[idx] || openDocs[idx - 1];
+        if (next) {
+          loadMarkdown(next.path, { syncDir: false });
+        } else {
+          currentFile = "";
+          activePathEl.textContent = "Sin archivo abierto";
+          viewerEl.innerHTML = `<p class="empty-state">Selecciona una nota en el explorador.</p>`;
+          renderDocTabs();
+          renderTree();
+        }
+      } else {
+        renderDocTabs();
       }
     }
 
-    async function loadMarkdown(path) {
+    async function loadFolder(dir) {
+      currentDir = dir;
+      treeLabelEl.textContent = dir.toUpperCase();
+      tabsEl.querySelectorAll(".dir-tab").forEach((btn) => {
+        const active = btn.dataset.dir === dir;
+        btn.classList.toggle("is-active", active);
+        btn.setAttribute("aria-selected", String(active));
+      });
+      listEl.innerHTML = `<li class="tree-empty">Cargando lista...</li>`;
+
+      try {
+        const data = await getManifest();
+        currentFiles = Array.isArray(data[dir]) ? data[dir] : [];
+        renderTree();
+      } catch (err) {
+        currentFiles = [];
+        listEl.innerHTML = `<li class="tree-empty">Error al leer manifest.json: ${err.message}</li>`;
+      }
+    }
+
+    async function loadMarkdown(path, { syncDir = false } = {}) {
       currentFile = path;
-      viewerEl.innerHTML = "Cargando...";
+      activePathEl.textContent = path;
+      if (!openDocs.some((d) => d.path === path)) {
+        openDocs.push({ path, label: getLabel(path) });
+      }
+      renderDocTabs();
+      renderTree();
+
+      if (syncDir) {
+        const topDir = path.split("/")[0];
+        if (manifest && Object.prototype.hasOwnProperty.call(manifest, topDir) && topDir !== currentDir) {
+          await loadFolder(topDir);
+        }
+      }
+
+      viewerEl.innerHTML = `<p class="empty-state">Cargando...</p>`;
       try {
         const url = new URL(path, baseUrl);
         const res = await fetch(url, { cache: "no-store" });
@@ -98,15 +248,18 @@
         fixRenderedMedia(temp, path);
 
         viewerEl.replaceChildren(...temp.childNodes);
+        viewerEl.scrollTop = 0;
       } catch (err) {
-        viewerEl.textContent = `No se pudo abrir ${path}: ${err.message}`;
+        viewerEl.innerHTML = `<p class="empty-state">No se pudo abrir ${path}: ${err.message}</p>`;
       }
     }
 
-    document.querySelector(".hub-grid").addEventListener("click", (e) => {
+    tabsEl.addEventListener("click", (e) => {
       const btn = e.target.closest("[data-dir]");
       if (btn) loadFolder(btn.dataset.dir);
     });
+
+    filterEl.addEventListener("input", renderTree);
 
     listEl.addEventListener("click", (e) => {
       const btn = e.target.closest("[data-file]");
@@ -124,8 +277,28 @@
 
       e.preventDefault();
       const targetPath = resolveRepoPath(cleanHref, currentFile);
-      loadMarkdown(targetPath);
+      loadMarkdown(targetPath, { syncDir: true });
     });
+
+    toggleBtn.addEventListener("click", () => {
+      const collapsed = sidebarEl.classList.toggle("is-collapsed");
+      resizerEl.classList.toggle("is-hidden", collapsed);
+    });
+
+    // Arrastre para redimensionar barra lateral
+    let dragging = false;
+    resizerEl.addEventListener("pointerdown", (e) => {
+      dragging = true;
+      resizerEl.setPointerCapture(e.pointerId);
+    });
+    resizerEl.addEventListener("pointermove", (e) => {
+      if (!dragging) return;
+      const clamped = Math.max(210, Math.min(e.clientX, window.innerWidth * 0.55));
+      document.documentElement.style.setProperty("--sidebar-w", `${clamped}px`);
+    });
+    resizerEl.addEventListener("pointerup", () => { dragging = false; });
+
+    loadFolder(currentDir);
   </script>
 </body>
 </html>
