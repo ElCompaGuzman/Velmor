@@ -1,0 +1,51 @@
+name: Build manifest
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  manifest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate manifest.json
+        run: |
+          python3 - <<'EOF'
+          import json
+          from pathlib import Path
+
+          dirs = ["Sesiones", "Personajes", "Lugares", "Assets"]
+          manifest = {d: [] for d in dirs}
+
+          for d in dirs:
+              p = Path(d)
+              if not p.is_dir():
+                  continue
+              files = sorted(
+                  f.relative_to(".").as_posix()
+                  for f in p.rglob("*.md")
+                  if f.is_file()
+              )
+              manifest[d] = files
+
+          Path("manifest.json").write_text(
+              json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
+              encoding="utf-8",
+          )
+          EOF
+
+      - name: Commit manifest.json if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add manifest.json
+          if ! git diff --staged --quiet; then
+            git commit -m "chore: update manifest.json"
+            git push
+          fi

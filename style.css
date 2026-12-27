@@ -50,3 +50,16 @@ body {
 }
 
 pre { margin: 0; white-space: pre-wrap; }
+
+
+.md-asset {
+  display: block;
+  max-width: min(100%, 720px);
+  max-height: 65vh;
+  width: auto;
+  height: auto;
+  margin: 1rem auto;
+  border: 1px solid var(--brass);
+  border-radius: 4px;
+  object-fit: contain;
+}

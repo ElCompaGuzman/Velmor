@@ -8,44 +8,123 @@
 </head>
 <body>
   <header class="hub-header">
-    <h1>Crónicas de Velomor</h1>
-    <p>Archivo de campaña y one-shots</p>
+    <h1>Crónicas de Velmor</h1>
   </header>
 
   <main class="hub-grid">
-    <button class="card" data-md="sesiones/01.md">Sesiones</button>
-    <button class="card" data-md="personajes/grupo.md">Personajes</button>
-    <button class="card" data-md="assets/mapas.md">Assets</button>
-    <button class="card" data-md="oneshots/indice.md">One-shots</button>
+    <button class="card" data-dir="Sesiones">Sesiones</button>
+    <button class="card" data-dir="Personajes">Personajes</button>
+    <button class="card" data-dir="Lugares">Lugares</button>
+    <button class="card" data-dir="Assets">Assets</button>
   </main>
 
-  <section id="viewer" class="viewer">
-    <pre id="md-raw">Selecciona una tarjeta para cargar su Markdown.</pre>
-  </section>
+  <section id="file-list" class="viewer"></section>
+  <article id="viewer" class="viewer"></article>
 
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify/dist/purify.min.js"></script>
   <script type="module">
-    const viewer = document.getElementById("md-raw");
-    const allowlist = new Set([
-      "Sesiones/01.md",
-      "Personajes/grupo.md",
-      "Assets/mapas.md",
-      "oneshots/indice.md",
-    ]);
+    const listEl = document.getElementById("file-list");
+    const viewerEl = document.getElementById("viewer");
 
-    document.querySelector(".hub-grid").addEventListener("click", async (event) => {
-      const btn = event.target.closest(".card");
-      if (!btn) return;
+    const baseUrl = new URL(".", window.location.href);
+    let manifest = null;
+    let currentFile = "";
 
-      const file = btn.dataset.md;
-      if (!allowlist.has(file)) return;
+    async function getManifest() {
+      if (manifest) return manifest;
+      const res = await fetch(new URL("manifest.json", baseUrl), { cache: "no-store" });
+      if (!res.ok) throw new Error(`manifest HTTP ${res.status}`);
+      manifest = await res.json();
+      return manifest;
+    }
 
+    function resolveRepoPath(relPath, fromFile = "") {
+      const origin = fromFile
+        ? new URL(fromFile, baseUrl)
+        : baseUrl;
+      const resolved = new URL(relPath, origin);
+      const basePath = baseUrl.pathname.endsWith("/")
+        ? baseUrl.pathname
+        : baseUrl.pathname + "/";
+      return resolved.pathname.startsWith(basePath)
+        ? resolved.pathname.slice(basePath.length)
+        : relPath.replace(/^\.?\//, "");
+    }
+
+    function fixRenderedMedia(container, fromFile) {
+      const fileBase = new URL(fromFile, baseUrl);
+      container.querySelectorAll("img").forEach((img) => {
+        const rawSrc = img.getAttribute("src");
+        if (!rawSrc || /^(https?:|data:|blob:)/i.test(rawSrc)) return;
+        img.src = new URL(rawSrc, fileBase).href;
+        img.loading = "lazy";
+        img.classList.add("md-asset");
+      });
+    }
+
+    async function loadFolder(dir) {
+      listEl.innerHTML = "Cargando lista...";
+      viewerEl.innerHTML = "";
       try {
-        const res = await fetch(file, { cache: "no-store" });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        viewer.textContent = await res.text();
+        const data = await getManifest();
+        const files = data[dir] || [];
+        if (!files.length) {
+          listEl.textContent = `No hay archivos .md en ${dir}/`;
+          return;
+        }
+        listEl.innerHTML = files
+          .map((path) => {
+            const label = path.split("/").pop().replace(/\.md$/i, "");
+            return `<button class="card" data-file="${path}">${label}</button>`;
+          })
+          .join("");
       } catch (err) {
-        viewer.textContent = `No se pudo cargar ${file} (${err.message}).`;
+        listEl.textContent = `Error al leer manifest.json: ${err.message}`;
       }
+    }
+
+    async function loadMarkdown(path) {
+      currentFile = path;
+      viewerEl.innerHTML = "Cargando...";
+      try {
+        const url = new URL(path, baseUrl);
+        const res = await fetch(url, { cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const raw = await res.text();
+
+        const temp = document.createElement("div");
+        temp.innerHTML = DOMPurify.sanitize(marked.parse(raw));
+        fixRenderedMedia(temp, path);
+
+        viewerEl.replaceChildren(...temp.childNodes);
+      } catch (err) {
+        viewerEl.textContent = `No se pudo abrir ${path}: ${err.message}`;
+      }
+    }
+
+    document.querySelector(".hub-grid").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-dir]");
+      if (btn) loadFolder(btn.dataset.dir);
+    });
+
+    listEl.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-file]");
+      if (btn) loadMarkdown(btn.dataset.file);
+    });
+
+    viewerEl.addEventListener("click", (e) => {
+      const link = e.target.closest("a");
+      if (!link) return;
+      const href = link.getAttribute("href");
+      if (!href || /^(https?:|mailto:|#)/i.test(href)) return;
+
+      const cleanHref = href.split("#")[0];
+      if (!cleanHref.toLowerCase().endsWith(".md")) return;
+
+      e.preventDefault();
+      const targetPath = resolveRepoPath(cleanHref, currentFile);
+      loadMarkdown(targetPath);
     });
   </script>
 </body>
