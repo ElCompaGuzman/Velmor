@@ -1,0 +1,16 @@
+# Índice generado localmente / propio del entorno
+manifest.json
+manifest*.json
+
+# Temporales de editores y sistemas operativos
+*~
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Cachés y carpetas de herramientas locales
+.cache/
+.tmp/
+*.log
