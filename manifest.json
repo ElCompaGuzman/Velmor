@@ -1,12 +1,16 @@
 {
   "Sesiones": [
-    "Sesiones/01.md",
-    "Sesiones/02.md",
-    "Sesiones/03.md"
+    "Sesiones/01_Batalla_en_la_posada_de_Eunice.md",
+    "Sesiones/02_La_noche_de_los_muertos.md",
+    "Sesiones/03_La_biblioteca_onirica.md",
+    "Sesiones/04_Llegada_a_Eloweth.md"
   ],
   "Personajes": [
+    "Personajes/Ashes(Tharwood).md",
     "Personajes/Victor.md"
   ],
-  "Lugares": [],
+  "Lugares": [
+    "Lugares/Noralis_(ciudad).md"
+  ],
   "Assets": []
 }
