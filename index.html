@@ -1,1 +1,52 @@
-prueba
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Archivo de Campaña</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="hub-header">
+    <h1>Crónicas del Bastión</h1>
+    <p>Archivo de campaña y one-shots</p>
+  </header>
+
+  <main class="hub-grid">
+    <button class="card" data-md="sesiones/01.md">Sesiones</button>
+    <button class="card" data-md="personajes/grupo.md">Personajes</button>
+    <button class="card" data-md="assets/mapas.md">Assets</button>
+    <button class="card" data-md="oneshots/indice.md">One-shots</button>
+  </main>
+
+  <section id="viewer" class="viewer">
+    <pre id="md-raw">Selecciona una tarjeta para cargar su Markdown.</pre>
+  </section>
+
+  <script type="module">
+    const viewer = document.getElementById("md-raw");
+    const allowlist = new Set([
+      "sesiones/01.md",
+      "personajes/grupo.md",
+      "assets/mapas.md",
+      "oneshots/indice.md",
+    ]);
+
+    document.querySelector(".hub-grid").addEventListener("click", async (event) => {
+      const btn = event.target.closest(".card");
+      if (!btn) return;
+
+      const file = btn.dataset.md;
+      if (!allowlist.has(file)) return;
+
+      try {
+        const res = await fetch(file, { cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        viewer.textContent = await res.text();
+      } catch (err) {
+        viewer.textContent = `No se pudo cargar ${file} (${err.message}).`;
+      }
+    });
+  </script>
+</body>
+</html>
